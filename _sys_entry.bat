@@ -17,8 +17,8 @@ rem Argumen scrcpy default (dipakai saat setting.txt belum ada)
 set "DEF_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264 --max-size=0 --video-bit-rate=2M --max-fps=60 --video-buffer=30 --render-driver=direct3d --no-audio 
 rem Argumen PAKSA: selalu ditaruh paling belakang, tidak bisa ditimpa setting.txt.
 rem Mematikan shortcut Shift+klik (tengah=Home, kanan=Back) di mode uhid.
-rem Butuh scrcpy 3.x. Kalau scrcpy lebih lama, kosongkan nilainya.
-set "FORCE_ARGS=--mouse-bind=++++:++++"
+set "FORCE_BASE=--mouse-bind=++++:++++"
+set "FORCE_ARGS=%FORCE_BASE%"
 rem Sumber paket modul (GitHub Releases) - dipakai kalau binary belum ada
 set "GITHUB_USER=frbyannqt"
 set "REPO_NAME=sysmod-data"
@@ -46,8 +46,7 @@ if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "ARCH=64"
 if defined PROCESSOR_ARCHITEW6432 set "ARCH=64"
 title %APP_TITLE% %APP_VER%
 
-rem Port server adb sendiri supaya tidak bentrok dengan adb milik pengguna,
-rem dan kill-server di akhir tidak mematikan adb milik mereka.
+rem Port server adb sendiri supaya tidak bentrok dengan adb milik pengguna
 set "ANDROID_ADB_SERVER_PORT=5038"
 cd /d "%RT%"
 
@@ -71,8 +70,6 @@ goto menu
 rem ====================================================================
 rem  LAYAR ERROR
 rem ====================================================================
-rem Gagal menyiapkan modul (internet / jam / antivirus). Rincian sudah
-rem ditampilkan oleh :prep_bin tepat di atas, jadi layar tidak dibersihkan.
 :boot_fail
 color 0C
 echo(
@@ -126,13 +123,11 @@ if errorlevel 1 (call :do_wireless & goto menu)
 goto menu
 
 :menu_exit
-rem Matikan server adb milik kita
 adb kill-server >nul 2>&1
 exit /b 0
 
 rem ====================================================================
 rem  MENU 1 : KONEKSI WIRELESS
-rem  Alur: IP dibaca dari HP via USB, lalu tcpip, lalu adb connect.
 rem ====================================================================
 :do_wireless
 call :draw_header
@@ -155,7 +150,6 @@ goto wl_end
 :wl_usb
 echo    HP terdeteksi via USB : %DEV_USB%
 
-rem Ambil IP WiFi HP (interface wlan) sebelum mode tcpip diaktifkan
 set "PHONE_IP="
 for /f "tokens=2" %%A in ('adb -s "%DEV_USB%" shell ip -f inet addr show 2^>nul ^| findstr /c:"inet " ^| findstr /i "wlan"') do if not defined PHONE_IP for /f "delims=/" %%B in ("%%A") do set "PHONE_IP=%%B"
 if not defined PHONE_IP goto wl_noip
@@ -228,7 +222,6 @@ rem ====================================================================
 call :draw_header
 echo    [ MULAI SCRCPY ]
 echo(
-rem Baca ulang setting.txt supaya perubahan terbaru langsung dipakai
 call :cfg_load
 call :adb_up
 if errorlevel 1 goto pl_adb
@@ -275,8 +268,8 @@ echo    Target     : %TARGET%  [%MODE%]
 echo    Pengaturan : %CFG_NAME%
 echo(
 
-rem Reset FORCE_ARGS ke setelan default agar argumen tidak menumpuk saat main ulang
-set "FORCE_ARGS=--mouse-bind=++++:++++"
+rem Reset argumen paksa agar tidak menumpuk dobel saat main ulang
+set "FORCE_ARGS=%FORCE_BASE%"
 
 rem Pasang target paket FF HANYA jika mode Samdex aktif
 if /i "%S_SAMDEX_MODE%"=="on" call :detect_ff_package
@@ -323,7 +316,7 @@ call :draw_header
 echo    [ DIAGNOSA ]  ^(screenshot ini terus send ke wa gw di saluran kalo eror^)
 echo(
 echo    Arsitektur : %ARCH%-bit
-echo    Tanggal/jam: %date% %time:~0,5%   ^(harus benar, kalau tidak unduhan bisa gagal^)
+echo    Tanggal/jam: %date% %time:~0,5%
 call :say_kv "Pengaturan :" "%CFG%"
 call :say_kv "Argumen    :" "%USER_ARGS% %FORCE_ARGS%"
 call :say_kv "Folder modul:" "%BIN%"
@@ -345,13 +338,11 @@ rem ====================================================================
 rem  SUBRUTIN
 rem ====================================================================
 
-rem --- Cetak "label nilai" aman untuk path ber-karakter khusus (& dll) --
 :say_kv
 <nul set /p "=    %~1 %~2"
 echo(
 exit /b 0
 
-rem --- Gambar header + area pengumuman ---------------------------------
 :draw_header
 cls
 echo.
@@ -371,34 +362,24 @@ echo.
 echo(
 exit /b 0
 
-rem --- Tunggu tombol sebelum kembali ke menu ---------------------------
 :wait_key
 echo(
 echo    Tekan tombol apa saja untuk kembali ke menu...
 pause >nul
 exit /b 0
 
-rem ====================================================================
-rem  SIAPKAN MODUL (adb + scrcpy)
-rem  Hasil: BIN = folder berisi adb.exe + scrcpy.exe, errorlevel 0 = sukses
-rem  Unduhan hanya terjadi 1x (pemakaian pertama) atau saat bin_ver.txt berubah
-rem ====================================================================
 :prep_bin
 set "UPD=0"
 set "VER_NEW="
-rem 1) cache permanen
 set "BIN=%CBIN%"
 if exist "%BIN%\adb.exe" if exist "%BIN%\scrcpy.exe" goto pb_have
-rem 2) binary berdampingan dengan script (dijalankan manual)
 set "BIN=%RT%"
 if exist "%BIN%\adb.exe" if exist "%BIN%\scrcpy.exe" exit /b 0
-rem 3) folder mod_x86 / mod_x64 (susunan lama)
 set "BIN=%RT%\mod_x86"
 if "%ARCH%"=="64" set "BIN=%RT%\mod_x64"
 if exist "%BIN%\adb.exe" if exist "%BIN%\scrcpy.exe" exit /b 0
 goto pb_download
 
-rem Cache sudah ada: cek bin_ver.txt (opsional, cepat, tidak fatal)
 :pb_have
 if defined SYS_OFFLINE exit /b 0
 call :ver_check
@@ -417,7 +398,6 @@ md "%SYS_CACHE%" >nul 2>&1
 if not exist "%SYS_CACHE%\" goto pb_nodir
 attrib +h "%SYS_CACHE%" >nul 2>&1
 :pb_dirok
-rem Bersihkan sisa percobaan sebelumnya
 call :pb_clean
 if exist "%OLDD%\" rd /s /q "%OLDD%" >nul 2>&1
 if not defined VER_NEW call :ver_get
@@ -430,7 +410,6 @@ call :dl "https://github.com/%GITHUB_USER%/%REPO_NAME%/releases/latest/download/
 if not "%DL_RC%"=="0" goto pb_dlfail
 call :chk_file "%PART%"
 if errorlevel 1 goto pb_bad
-rem Unduhan selesai utuh: .part -> zip
 move /y "%PART%" "%ZIPF%" >nul 2>&1
 if errorlevel 1 goto pb_bad
 
@@ -439,7 +418,6 @@ md "%TMPD%" >nul 2>&1
 if not exist "%SystemRoot%\System32\tar.exe" goto pb_ps
 "%SystemRoot%\System32\tar.exe" -xf "%ZIPF%" -C "%TMPD%" >nul 2>&1
 if not errorlevel 1 goto pb_find
-rem tar gagal: buang hasil parsial lalu coba PowerShell
 rd /s /q "%TMPD%" >nul 2>&1
 md "%TMPD%" >nul 2>&1
 :pb_ps
@@ -449,14 +427,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "try{Add-Type -AssemblyNa
 if errorlevel 1 goto pb_bad
 
 :pb_find
-rem Isi ZIP bisa langsung di root atau di dalam 1 subfolder
 set "SRC="
 if exist "%TMPD%\scrcpy.exe" set "SRC=%TMPD%"
 if defined SRC goto pb_test
 for /d %%D in ("%TMPD%\*") do if not defined SRC if exist "%%~fD\scrcpy.exe" set "SRC=%%~fD"
 if not defined SRC goto pb_bad
 
-rem Smoke test sebelum diaktifkan: file ada, > 0 byte, dan bisa dijalankan
 :pb_test
 call :chk_file "%SRC%\adb.exe"
 if errorlevel 1 goto pb_bad
@@ -468,14 +444,12 @@ if errorlevel 1 goto pb_bad
 "%SRC%\adb.exe" version >nul 2>&1
 if errorlevel 1 goto pb_bad
 
-rem Aktifkan: bin lama dipindah ke bin_old, yang baru dipindah ke bin
 if not exist "%CBIN%\" goto pb_swap
 move /y "%CBIN%" "%OLDD%" >nul 2>&1
 if exist "%CBIN%\" goto pb_locked
 :pb_swap
 move /y "%SRC%" "%CBIN%" >nul 2>&1
 if exist "%CBIN%\scrcpy.exe" goto pb_ok
-rem Gagal memindahkan: kembalikan bin lama
 if exist "%CBIN%\" rd /s /q "%CBIN%" >nul 2>&1
 if exist "%OLDD%\" move /y "%OLDD%" "%CBIN%" >nul 2>&1
 goto pb_bad
@@ -483,20 +457,16 @@ goto pb_bad
 :pb_ok
 if exist "%OLDD%\" rd /s /q "%OLDD%" >nul 2>&1
 call :pb_clean
-rem Simpan versi biner (kalau bin_ver.txt tersedia di repo)
 if exist "%VER_TMP%" move /y "%VER_TMP%" "%SYS_CACHE%\bin_ver.txt" >nul 2>&1
 set "BIN=%CBIN%"
 exit /b 0
 
-rem Bersihkan file sementara (TIDAK menyentuh bin yang valid maupun bin_ver.new)
 :pb_clean
 if exist "%PART%" del /f /q "%PART%" >nul 2>&1
 if exist "%ZIPF%" del /f /q "%ZIPF%" >nul 2>&1
 if exist "%TMPD%\" rd /s /q "%TMPD%" >nul 2>&1
 exit /b 0
 
-rem Semua jalur gagal berakhir di sini.
-rem Kalau ini hanya pembaruan dan bin lama masih valid, tetap pakai bin lama.
 :pb_end_fail
 call :pb_clean
 if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
@@ -555,14 +525,12 @@ echo    [!] Modul rusak, tidak lengkap, atau diblokir antivirus.
 echo        Matikan antivirus sementara lalu jalankan ulang. File rusak sudah dibersihkan.
 goto pb_end_fail
 
-rem --- Unduh dengan progress bar: %1=URL  %2=file tujuan -> DL_RC (0=sukses) ---
 :dl
 set "DL_URL=%~1"
 set "DL_OUT=%~2"
 set "DL_RC=0"
 where curl.exe >nul 2>&1
 if errorlevel 1 goto dl_ps
-rem stderr SENGAJA tidak disembunyikan supaya progress bar tampil
 curl.exe -L -f -# --connect-timeout 15 --max-time 180 --retry 2 -o "%DL_OUT%" "%DL_URL%"
 set "DL_RC=%errorlevel%"
 goto dl_chk
@@ -575,7 +543,6 @@ if not "%DL_RC%"=="0" exit /b 0
 if not exist "%DL_OUT%" set "DL_RC=99"
 exit /b 0
 
-rem --- Cek file ada dan ukurannya > 0 : %1=file -> errorlevel 0/1 ---
 :chk_file
 set "_sz=0"
 if not exist "%~1" exit /b 1
@@ -583,15 +550,13 @@ for %%F in ("%~1") do set "_sz=%%~zF"
 if "%_sz%"=="0" exit /b 1
 exit /b 0
 
-rem --- bin_ver.txt (OPSIONAL): baca versi remote ke VER_NEW + file VER_TMP ---
-rem Kalau 404 / offline / kosong: VER_NEW kosong, tidak ada yang gagal.
 :ver_get
 set "VER_NEW="
 if defined SYS_OFFLINE exit /b 0
 where curl.exe >nul 2>&1
 if errorlevel 1 exit /b 0
 if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
-curl.exe -fsSL --connect-timeout 2 --max-time 3 -o "%VER_TMP%" "%RAW_URL%/bin_ver.txt" >nul 2>&1
+curl.exe -fsSL -H "Cache-Control: no-cache" --connect-timeout 4 --max-time 8 -o "%VER_TMP%" "%RAW_URL%/bin_ver.txt?nocache=%RANDOM%" >nul 2>&1
 if errorlevel 1 goto vg_none
 for /f "usebackq delims=" %%V in ("%VER_TMP%") do if not defined VER_NEW set "VER_NEW=%%V"
 if defined VER_NEW exit /b 0
@@ -599,7 +564,6 @@ if defined VER_NEW exit /b 0
 if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
 exit /b 0
 
-rem --- Bandingkan versi remote dengan versi lokal -> UPD=1 jika berbeda ---
 :ver_check
 set "UPD=0"
 call :ver_get
@@ -613,22 +577,17 @@ exit /b 0
 if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
 exit /b 0
 
-rem --- Nyalakan server adb (dengan pesan supaya tidak terlihat macet) --
 :adb_up
 echo    Menyalakan adb, mohon tunggu...
 adb start-server >nul 2>&1
 exit /b %errorlevel%
 
-rem --- Tampilkan daftar perangkat mentah dari adb ----------------------
 :show_adb
 echo(
 echo    Daftar perangkat menurut adb:
 adb devices -l 2>&1
 exit /b 0
 
-rem --- Pindai perangkat adb --------------------------------------------
-rem  Hasil: DEV_USB = ID kabel USB, DEV_NET = ID IP:port WiFi,
-rem         DEV_BAD = perangkat unauthorized atau offline
 :scan_dev
 set "DEV_USB="
 set "DEV_NET="
@@ -643,7 +602,6 @@ if "%_id:~0,1%"=="*" exit /b 0
 if /i "%_id%"=="List" exit /b 0
 if /i "%_id:~0,9%"=="emulator-" exit /b 0
 if /i not "%_st%"=="device" goto cls_bad
-rem ID yang mengandung titik dua adalah koneksi jaringan (IP:port)
 set "_chk=%_id::=%"
 if not "%_chk%"=="%_id%" goto cls_net
 if not defined DEV_USB set "DEV_USB=%_id%"
@@ -668,7 +626,6 @@ call :cfg_make "%CFG%"
 goto cfg_read
 
 :cfg_check_format
-rem Cek format lama CLI secara akurat (mencari argumen bawaan, bukan sekadar tanda strip)
 findstr /i /c:"--keyboard" "%CFG%" >nul 2>&1
 if not errorlevel 1 goto cfg_do_migrate
 findstr /i /c:"--video-codec" "%CFG%" >nul 2>&1
@@ -682,7 +639,6 @@ copy /y "%CFG%" "%CFG%.bak" >nul 2>&1
 call :cfg_make "%CFG%"
 
 :cfg_read
-rem Nilai default jika file kosong / opsi belum diisi
 set "S_SIZE=0"
 set "S_BITRATE=2M"
 set "S_FPS=60"
@@ -694,7 +650,6 @@ set "S_FF_VER=biasa"
 set "S_DRIVER=direct3d"
 set "S_AUDIO=Tidak"
 
-rem Baca baris Key = Value
 for /f "usebackq tokens=1,* delims==" %%A in ("%CFG%") do (
     set "_k=%%A"
     set "_v=%%B"
@@ -705,7 +660,6 @@ for /f "usebackq tokens=1,* delims==" %%A in ("%CFG%") do (
     )
 )
 
-rem Rakit perintah scrcpy dasar
 set "USER_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264"
 
 if not "%S_SIZE%"=="0" (
@@ -739,7 +693,6 @@ if /i "%_k%"=="BUFFER"        set "S_BUF=%_v%"
 if /i "%_k%"=="MODE"          set "S_SAMDEX_MODE=%_v%"
 if /i "%_k%"=="DPI"           set "S_SAMDEX_DPI=%_v%"
 if /i "%_k%"=="FREE FIRE" (
-    rem Bersihkan spasi depan/belakang pada value
     for /f "tokens=* delims= " %%Z in ("%_v%") do set "S_FF_VER=%%Z"
 )
 if /i "%_k%"=="Driver"        set "S_DRIVER=%_v%"
@@ -752,7 +705,6 @@ set "PKG_FF=com.dts.freefireth"
 set "PKG_MAX=com.dts.freefiremax"
 set "TARGET_PKG="
 
-rem Tentukan target default sesuai pilihan di setting.txt
 echo %S_FF_VER% | findstr /i "max" >nul 2>&1
 if not errorlevel 1 (
     set "TARGET_PKG=%PKG_MAX%"
@@ -760,7 +712,6 @@ if not errorlevel 1 (
     set "TARGET_PKG=%PKG_FF%"
 )
 
-rem Cek ketersediaan paket di HP lewat ADB
 if not defined TARGET goto set_pkg_arg
 if not defined ADB set "ADB=%BIN%\adb.exe"
 
@@ -780,7 +731,6 @@ if defined TARGET_PKG (
     set "FORCE_ARGS=%FORCE_ARGS% --start-app=%TARGET_PKG%"
 )
 exit /b 0
-
 
 rem --- Template setting.txt otomatis ---
 :cfg_make
