@@ -661,17 +661,21 @@ call :cfg_make "%CFG%"
 goto cfg_read
 
 :cfg_check_format
-rem Cek apakah user masih pakai format CLI lama (ada tanda --)
-findstr /c:"--" "%CFG%" >nul 2>&1
-if not errorlevel 1 (
-    echo    [*] Format setting.txt versi lama terdeteksi.
-    echo        Memperbarui ke format baru [MODE SAMDEX]...
-    copy /y "%CFG%" "%CFG%.bak" >nul 2>&1
-    call :cfg_make "%CFG%"
-)
+rem Cek format lama CLI secara akurat (mencari argumen bawaan, bukan sekadar tanda strip)
+findstr /i /c:"--keyboard" "%CFG%" >nul 2>&1
+if not errorlevel 1 goto cfg_do_migrate
+findstr /i /c:"--video-codec" "%CFG%" >nul 2>&1
+if not errorlevel 1 goto cfg_do_migrate
+goto cfg_read
+
+:cfg_do_migrate
+echo    [*] Format setting.txt versi lama terdeteksi.
+echo        Memperbarui ke format baru [MODE SAMDEX]...
+copy /y "%CFG%" "%CFG%.bak" >nul 2>&1
+call :cfg_make "%CFG%"
 
 :cfg_read
-rem Default nilai jika file kosong / terhapus
+rem Nilai default jika file kosong / opsi belum diisi
 set "S_SIZE=0"
 set "S_BITRATE=2M"
 set "S_FPS=60"
@@ -679,6 +683,7 @@ set "S_BUF=30"
 set "S_SAMDEX_MODE=on"
 set "S_SAMDEX_RES=2100x600"
 set "S_SAMDEX_DPI=240"
+set "S_FF_VER=biasa"
 set "S_DRIVER=direct3d"
 set "S_AUDIO=Tidak"
 
@@ -693,7 +698,7 @@ for /f "usebackq tokens=1,* delims==" %%A in ("%CFG%") do (
     )
 )
 
-rem Rakit perintah scrcpy otomatis
+rem Rakit perintah scrcpy dasar
 set "USER_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264"
 
 if not "%S_SIZE%"=="0" (
@@ -706,9 +711,10 @@ if /i "%S_AUDIO%"=="Tidak" (
     set "USER_ARGS=%USER_ARGS% --no-audio"
 )
 
-rem Mode Samdex (Virtual Display / Layar Gepeng FF)
+rem Mode Samdex (Virtual Display + Auto Launch Free Fire)
 if /i "%S_SAMDEX_MODE%"=="on" (
     set "USER_ARGS=%USER_ARGS% --new-display=%S_SAMDEX_RES%/%S_SAMDEX_DPI%"
+    call :detect_ff_package
 )
 exit /b 0
 
@@ -721,16 +727,48 @@ if /i "%_k%"=="RESOLUSI" (
         set "S_SAMDEX_RES=%_v%"
     )
 )
-if /i "%_k%"=="BITRATE"  set "S_BITRATE=%_v%"
-if /i "%_k%"=="MAX FPS"  set "S_FPS=%_v%"
-if /i "%_k%"=="BUFFER"   set "S_BUF=%_v%"
-if /i "%_k%"=="MODE"     set "S_SAMDEX_MODE=%_v%"
-if /i "%_k%"=="DPI"      set "S_SAMDEX_DPI=%_v%"
-if /i "%_k%"=="Driver"   set "S_DRIVER=%_v%"
-if /i "%_k%"=="audio"    set "S_AUDIO=%_v%"
+if /i "%_k%"=="BITRATE"       set "S_BITRATE=%_v%"
+if /i "%_k%"=="MAX FPS"       set "S_FPS=%_v%"
+if /i "%_k%"=="BUFFER"        set "S_BUF=%_v%"
+if /i "%_k%"=="MODE"          set "S_SAMDEX_MODE=%_v%"
+if /i "%_k%"=="DPI"           set "S_SAMDEX_DPI=%_v%"
+if /i "%_k%"=="FREE FIRE"     set "S_FF_VER=%_v%"
+if /i "%_k%"=="Driver"        set "S_DRIVER=%_v%"
+if /i "%_k%"=="audio"         set "S_AUDIO=%_v%"
 exit /b 0
 
-rem --- Template setting.txt otomatis kalau belum ada / habis di-update ---
+rem Deteksi paket FF Biasa vs FF MAX di perangkat target
+:detect_ff_package
+set "PKG_FF=com.dts.freefireth"
+set "PKG_MAX=com.dts.freefiremax"
+set "TARGET_PKG="
+
+if /i "%S_FF_VER%"=="max" (
+    set "TARGET_PKG=%PKG_MAX%"
+) else (
+    set "TARGET_PKG=%PKG_FF%"
+)
+
+rem Failsafe: cek apakah aplikasi terpasang di HP (fallback otomatis jika salah pilih)
+if defined TARGET (
+    "%BIN%\adb.exe" -s "%TARGET%" shell pm path %TARGET_PKG% >nul 2>&1
+    if errorlevel 1 (
+        if "%TARGET_PKG%"=="%PKG_FF%" (
+            "%BIN%\adb.exe" -s "%TARGET%" shell pm path %PKG_MAX% >nul 2>&1
+            if not errorlevel 1 set "TARGET_PKG=%PKG_MAX%"
+        ) else (
+            "%BIN%\adb.exe" -s "%TARGET%" shell pm path %PKG_FF% >nul 2>&1
+            if not errorlevel 1 set "TARGET_PKG=%PKG_FF%"
+        )
+    )
+)
+
+if defined TARGET_PKG (
+    set "USER_ARGS=%USER_ARGS% --start-app=%TARGET_PKG%"
+)
+exit /b 0
+
+rem --- Template setting.txt otomatis ---
 :cfg_make
 (
   echo [TAMPILAN]
@@ -738,20 +776,18 @@ rem --- Template setting.txt otomatis kalau belum ada / habis di-update ---
   echo BITRATE = 2M
   echo MAX FPS = 60
   echo BUFFER = 30
-  echo(
-  echo -------------
-  echo(
+  echo.
   echo [MODE SAMDEX]
   echo MODE = on
   echo RESOLUSI = 2100x600
   echo DPI = 240
-  echo(
-  echo -------------
-  echo(
+  echo # Pilihan: biasa / max
+  echo FREE FIRE = biasa
+  echo.
   echo [SISTEM]
   echo # Driver grafis: direct3d ^(Bawaan aman^), opengl, software
   echo Driver = direct3d
-  echo(
+  echo.
   echo # Masukin suara HP ke laptop: Ya / Tidak
   echo audio = Tidak
 ) 2>nul >%1
