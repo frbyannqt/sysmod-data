@@ -13,10 +13,9 @@ set "CFG_NAME=setting.txt"
 rem Port adb wireless dan jumlah percobaan connect
 set "WL_PORT=5555"
 set "WL_TRIES=3"
-rem Argumen scrcpy default (dipakai saat setting.txt belum ada)
-set "DEF_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264 --max-size=0 --video-bit-rate=2M --max-fps=60 --video-buffer=30 --render-driver=direct3d --no-audio 
+rem Argumen scrcpy default
+set "DEF_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264 --max-size=0 --video-bit-rate=2M --max-fps=60 --video-buffer=30 --render-driver=direct3d --no-audio"
 rem Argumen PAKSA: selalu ditaruh paling belakang, tidak bisa ditimpa setting.txt.
-rem Mematikan shortcut Shift+klik (tengah=Home, kanan=Back) di mode uhid.
 set "FORCE_BASE=--mouse-bind=++++:++++"
 set "FORCE_ARGS=%FORCE_BASE%"
 rem Sumber paket modul (GitHub Releases) - dipakai kalau binary belum ada
@@ -85,7 +84,6 @@ echo    Tekan tombol apa saja untuk menutup...
 pause >nul
 exit /b 1
 
-rem Integritas pengumuman gagal (berkas diubah / bukan versi resmi)
 :tamper_detected
 cls
 color 0C
@@ -268,7 +266,7 @@ echo    Target     : %TARGET%  [%MODE%]
 echo    Pengaturan : %CFG_NAME%
 echo(
 
-rem Reset argumen paksa agar tidak menumpuk dobel saat main ulang
+rem Reset argumen paksa agar tidak menumpuk saat main ulang
 set "FORCE_ARGS=%FORCE_BASE%"
 
 rem Pasang target paket FF HANYA jika mode Samdex aktif
@@ -277,10 +275,13 @@ if /i "%S_SAMDEX_MODE%"=="on" call :detect_ff_package
 echo    Scrcpy sedang berjalan. Tutup jendela scrcpy untuk kembali ke menu.
 echo    Tekan tombol ALT untuk melepas kursor mouse.
 echo(
-if exist "%RT%\MsiFrame.exe" (
-    "%RT%\MsiFrame.exe" "%RT%\scrcpy.exe" -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
-) else if exist "%BIN%\MsiFrame.exe" (
-    "%BIN%\MsiFrame.exe" "%BIN%\scrcpy.exe" -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
+
+set "USE_MSI="
+if exist "%RT%\MsiFrame.exe" if exist "%RT%\scrcpy.exe" set "USE_MSI=%RT%"
+if not defined USE_MSI if exist "%BIN%\MsiFrame.exe" if exist "%BIN%\scrcpy.exe" set "USE_MSI=%BIN%"
+
+if defined USE_MSI (
+    "%USE_MSI%\MsiFrame.exe" "%USE_MSI%\scrcpy.exe" -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
 ) else (
     scrcpy -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
 )
@@ -313,11 +314,13 @@ rem  MENU 4 : DIAGNOSA
 rem ====================================================================
 :do_diag
 call :draw_header
+call :cfg_load
 echo    [ DIAGNOSA ]  ^(screenshot ini terus send ke wa gw di saluran kalo eror^)
 echo(
 echo    Arsitektur : %ARCH%-bit
 echo    Tanggal/jam: %date% %time:~0,5%
 call :say_kv "Pengaturan :" "%CFG%"
+call :say_kv "Mode Samdex:" "%S_SAMDEX_MODE% (%S_SAMDEX_RES%/%S_SAMDEX_DPI% - FF: %S_FF_VER%)"
 call :say_kv "Argumen    :" "%USER_ARGS% %FORCE_ARGS%"
 call :say_kv "Folder modul:" "%BIN%"
 if defined SYS_OFFLINE echo    Mode       : offline ^(memakai salinan script tersimpan^)
@@ -650,15 +653,10 @@ set "S_FF_VER=biasa"
 set "S_DRIVER=direct3d"
 set "S_AUDIO=Tidak"
 
-for /f "usebackq tokens=1,* delims==" %%A in ("%CFG%") do (
+for /f "usebackq eol=# tokens=1,* delims==" %%A in ("%CFG%") do (
     set "_k=%%A"
     set "_v=%%B"
-    if defined _k if defined _v (
-        rem Hapus spasi di ujung tanpa memotong spasi di tengah kata
-        for /f "delims=" %%X in ("%%A") do set "_k=%%~nX" 2>nul || set "_k=%%A"
-        call :cfg_clean_k
-        call :cfg_parse
-    )
+    call :cfg_parse
 )
 
 set "USER_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264"
@@ -669,9 +667,8 @@ if not "%S_SIZE%"=="0" (
 
 set "USER_ARGS=%USER_ARGS% --video-bit-rate=%S_BITRATE% --max-fps=%S_FPS% --video-buffer=%S_BUF% --render-driver=%S_DRIVER%"
 
-if /i "%S_AUDIO%"=="Tidak" (
-    set "USER_ARGS=%USER_ARGS% --no-audio"
-)
+if /i "%S_AUDIO%"=="Tidak" set "USER_ARGS=%USER_ARGS% --no-audio"
+if /i "%S_AUDIO%"=="off"   set "USER_ARGS=%USER_ARGS% --no-audio"
 
 rem Mode Samdex (Virtual Display Layar FF)
 if /i "%S_SAMDEX_MODE%"=="on" (
@@ -679,66 +676,68 @@ if /i "%S_SAMDEX_MODE%"=="on" (
 )
 exit /b 0
 
-:cfg_clean_k
-rem Buang spasi paling belakang pada key jika ada
-if "%_k:~-1%"==" " (
-    set "_k=%_k:~0,-1%"
-    goto cfg_clean_k
-)
-exit /b 0
-
 :cfg_parse
+if not defined _k exit /b 0
+if not defined _v exit /b 0
+
+rem Hapus spasi depan pada key dan value (spasi tengah tetap utuh)
+for /f "tokens=* delims= " %%X in ("%_k%") do set "_k=%%X"
+for /f "tokens=* delims= " %%Y in ("%_v%") do set "_v=%%Y"
+
+rem Hapus spasi belakang pada key dan value
+:cp_trim_k
+if defined _k if "%_k:~-1%"==" " (
+    set "_k=%_k:~0,-1%"
+    goto cp_trim_k
+)
+:cp_trim_v
+if defined _v if "%_v:~-1%"==" " (
+    set "_v=%_v:~0,-1%"
+    goto cp_trim_v
+)
+if not defined _k exit /b 0
+if not defined _v exit /b 0
+
 if /i "%_k%"=="RESOLUSI" (
-    echo %_v% | findstr /i "x" >nul 2>&1
+    echo "%_v%"| findstr /i "x" >nul 2>&1
     if errorlevel 1 (
         set "S_SIZE=%_v%"
     ) else (
         set "S_SAMDEX_RES=%_v%"
     )
 )
-if /i "%_k%"=="BITRATE"       set "S_BITRATE=%_v%"
-if /i "%_k%"=="MAX FPS"       set "S_FPS=%_v%"
-if /i "%_k%"=="BUFFER"        set "S_BUF=%_v%"
-if /i "%_k%"=="MODE"          set "S_SAMDEX_MODE=%_v%"
-if /i "%_k%"=="DPI"           set "S_SAMDEX_DPI=%_v%"
-
-rem TANGKAP SEMUA VARIASI: mau ditulis FREE FIRE, FREE_FIRE, atau FF
-echo %_k% | findstr /i "FREE" >nul 2>&1
-if not errorlevel 1 (
-    echo %_v% | findstr /i "max" >nul 2>&1
-    if not errorlevel 1 (
-        set "S_FF_VER=max"
-    ) else (
-        set "S_FF_VER=biasa"
-    )
-)
-if /i "%_k%"=="Driver"        set "S_DRIVER=%_v%"
-if /i "%_k%"=="audio"         set "S_AUDIO=%_v%"
+if /i "%_k%"=="BITRATE"   set "S_BITRATE=%_v%"
+if /i "%_k%"=="MAX FPS"   set "S_FPS=%_v%"
+if /i "%_k%"=="BUFFER"    set "S_BUF=%_v%"
+if /i "%_k%"=="MODE"      set "S_SAMDEX_MODE=%_v%"
+if /i "%_k%"=="DPI"       set "S_SAMDEX_DPI=%_v%"
+if /i "%_k%"=="FREE FIRE" set "S_FF_VER=%_v%"
+if /i "%_k%"=="VERSI_FF"  set "S_FF_VER=%_v%"
+if /i "%_k%"=="Driver"    set "S_DRIVER=%_v%"
+if /i "%_k%"=="audio"     set "S_AUDIO=%_v%"
 exit /b 0
 
 rem --- Deteksi dan Set Paket Free Fire (Biasa vs MAX) ---
 :detect_ff_package
 set "PKG_FF=com.dts.freefireth"
 set "PKG_MAX=com.dts.freefiremax"
-set "TARGET_PKG="
+set "TARGET_PKG=%PKG_FF%"
 
-echo %S_FF_VER% | findstr /i "max" >nul 2>&1
-if not errorlevel 1 (
-    set "TARGET_PKG=%PKG_MAX%"
-) else (
-    set "TARGET_PKG=%PKG_FF%"
+if defined S_FF_VER (
+    echo "%S_FF_VER%"| findstr /i "max" >nul 2>&1
+    if not errorlevel 1 set "TARGET_PKG=%PKG_MAX%"
 )
 
 if not defined TARGET goto set_pkg_arg
 if not defined ADB set "ADB=%BIN%\adb.exe"
 
-"%ADB%" -s "%TARGET%" shell pm path %TARGET_PKG% >nul 2>&1
+"%ADB%" -s "%TARGET%" shell pm path %TARGET_PKG% 2>nul | findstr /i "package:" >nul 2>&1
 if errorlevel 1 (
     if "%TARGET_PKG%"=="%PKG_MAX%" (
-        "%ADB%" -s "%TARGET%" shell pm path %PKG_FF% >nul 2>&1
+        "%ADB%" -s "%TARGET%" shell pm path %PKG_FF% 2>nul | findstr /i "package:" >nul 2>&1
         if not errorlevel 1 set "TARGET_PKG=%PKG_FF%"
     ) else (
-        "%ADB%" -s "%TARGET%" shell pm path %PKG_MAX% >nul 2>&1
+        "%ADB%" -s "%TARGET%" shell pm path %PKG_MAX% 2>nul | findstr /i "package:" >nul 2>&1
         if not errorlevel 1 set "TARGET_PKG=%PKG_MAX%"
     )
 )
