@@ -654,8 +654,9 @@ for /f "usebackq tokens=1,* delims==" %%A in ("%CFG%") do (
     set "_k=%%A"
     set "_v=%%B"
     if defined _k if defined _v (
-        for /f "tokens=* delims= " %%X in ("%%A") do set "_k=%%X"
-        for /f "tokens=* delims= " %%Y in ("%%B") do set "_v=%%Y"
+        rem Hapus spasi di ujung tanpa memotong spasi di tengah kata
+        for /f "delims=" %%X in ("%%A") do set "_k=%%~nX" 2>nul || set "_k=%%A"
+        call :cfg_clean_k
         call :cfg_parse
     )
 )
@@ -678,6 +679,14 @@ if /i "%S_SAMDEX_MODE%"=="on" (
 )
 exit /b 0
 
+:cfg_clean_k
+rem Buang spasi paling belakang pada key jika ada
+if "%_k:~-1%"==" " (
+    set "_k=%_k:~0,-1%"
+    goto cfg_clean_k
+)
+exit /b 0
+
 :cfg_parse
 if /i "%_k%"=="RESOLUSI" (
     echo %_v% | findstr /i "x" >nul 2>&1
@@ -692,8 +701,16 @@ if /i "%_k%"=="MAX FPS"       set "S_FPS=%_v%"
 if /i "%_k%"=="BUFFER"        set "S_BUF=%_v%"
 if /i "%_k%"=="MODE"          set "S_SAMDEX_MODE=%_v%"
 if /i "%_k%"=="DPI"           set "S_SAMDEX_DPI=%_v%"
-if /i "%_k%"=="FREE FIRE" (
-    for /f "tokens=* delims= " %%Z in ("%_v%") do set "S_FF_VER=%%Z"
+
+rem TANGKAP SEMUA VARIASI: mau ditulis FREE FIRE, FREE_FIRE, atau FF
+echo %_k% | findstr /i "FREE" >nul 2>&1
+if not errorlevel 1 (
+    echo %_v% | findstr /i "max" >nul 2>&1
+    if not errorlevel 1 (
+        set "S_FF_VER=max"
+    ) else (
+        set "S_FF_VER=biasa"
+    )
 )
 if /i "%_k%"=="Driver"        set "S_DRIVER=%_v%"
 if /i "%_k%"=="audio"         set "S_AUDIO=%_v%"
