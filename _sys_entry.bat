@@ -14,7 +14,7 @@ rem Port adb wireless dan jumlah percobaan connect
 set "WL_PORT=5555"
 set "WL_TRIES=3"
 rem Argumen scrcpy default (dipakai saat setting.txt belum ada)
-set "DEF_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264 --max-size=1000 --video-bit-rate=2M --max-fps=60 --video-buffer=30 --render-driver=direct3d --no-audio --turn-screen-off"
+set "DEF_ARGS=--new-display=2100x600 --start-app=com.dts.freefireth --keyboard=uhid --mouse=uhid --video-codec=h264 --max-size=0 --video-bit-rate=2M --max-fps=60 --video-buffer=30 --render-driver=direct3d --no-audio 
 rem Argumen PAKSA: selalu ditaruh paling belakang, tidak bisa ditimpa setting.txt.
 rem Mematikan shortcut Shift+klik (tengah=Home, kanan=Back) di mode uhid.
 rem Butuh scrcpy 3.x. Kalau scrcpy lebih lama, kosongkan nilainya.
@@ -277,9 +277,13 @@ echo(
 echo    Scrcpy sedang berjalan. Tutup jendela scrcpy untuk kembali ke menu.
 echo    Tekan tombol ALT untuk melepas kursor mouse.
 echo(
-rem scrcpy.exe adalah aplikasi konsol, jadi skrip otomatis menunggu sampai
-rem jendelanya ditutup. FORCE_ARGS sengaja paling belakang.
-scrcpy -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
+if exist "%RT%\MsiFrame.exe" (
+    "%RT%\MsiFrame.exe" "%RT%\scrcpy.exe" -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
+) else if exist "%BIN%\MsiFrame.exe" (
+    "%BIN%\MsiFrame.exe" "%BIN%\scrcpy.exe" -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
+) else (
+    scrcpy -s "%TARGET%" %USER_ARGS% %FORCE_ARGS%
+)
 set "RC=%errorlevel%"
 if "%RC%"=="0" exit /b 0
 echo(
