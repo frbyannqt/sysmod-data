@@ -91,12 +91,14 @@ call :draw_header
 echo    Pilih Menu:
 echo    [1]  Koneksi Wireless
 echo    [2]  Mulai Scrcpy
-echo    [3]  Keluar
+echo    [3]  Kunjungi TikTok Resmi
 echo    [4]  Diagnosa ^(cek error^)
+echo    [5]  Keluar
 echo(
-choice /c 1234 /n /m "   Pilih menu [1-4] : "
+choice /c 12345 /n /m "   Pilih menu [1-5] : "
+if errorlevel 5 goto menu_exit
 if errorlevel 4 (call :do_diag & goto menu)
-if errorlevel 3 goto menu_exit
+if errorlevel 3 (call :do_tiktok & goto menu)
 if errorlevel 2 (call :do_play & goto menu)
 if errorlevel 1 (call :do_wireless & goto menu)
 goto menu
@@ -269,6 +271,34 @@ call :wait_key
 exit /b 0
 
 rem ====================================================================
+rem  MENU 3 : KUNJUNGI TIKTOK RESMI
+rem ====================================================================
+:do_tiktok
+call :draw_header
+echo    [ TIKTOK RESMI PEMBUAT ]
+echo(
+echo    Sedang membuka profil TikTok resmi di browser...
+
+set "_u1=frby"
+set "_u2=annqt"
+set "_check=%_u1%%_u2%"
+
+rem Eksekusi decode URL Base64
+for /f "usebackq delims=" %%U in (`powershell -NoProfile -Command "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('aHR0cHM6Ly93d3cudGlrdG9rLmNvbS9AZnJieWFubnF0'))"`) do set "_target_url=%%U"
+
+rem Pastikan link yang terdekripsi wajib memuat username asli lo
+echo %_target_url% | findstr /i "%_check%" >nul 2>&1
+if errorlevel 1 (
+    start "" "https://www.tiktok.com/@%_check%"
+    call :wait_key
+    exit /b 0
+)
+
+start "" "%_target_url%"
+call :wait_key
+exit /b 0
+
+rem ====================================================================
 rem  MENU 4 : DIAGNOSA
 rem ====================================================================
 :do_diag
@@ -319,6 +349,16 @@ echo(
 exit /b 0
 
 rem --- Tunggu tombol sebelum kembali ke menu ---------------------------
+:do_tiktok
+call :draw_header
+echo    [ MEMBUKA TIKTOK RESMI ]
+echo(
+echo    Membuka tautan resmi di peramban...
+
+rem Decode URL Base64 langsung saat diklik
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$u=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('aHR0cHM6Ly93d3cudGlrdG9rLmNvbS9AZnJieWFubnF0')); Start-Process $u"
+goto wait_key
+
 :wait_key
 echo(
 echo    Tekan tombol apa saja untuk kembali ke menu...
