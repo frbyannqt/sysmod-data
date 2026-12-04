@@ -275,7 +275,10 @@ echo    Target     : %TARGET%  [%MODE%]
 echo    Pengaturan : %CFG_NAME%
 echo(
 
-rem Pastikan target app dipasang setelah TARGET HP terdeteksi
+rem Reset FORCE_ARGS ke setelan default agar argumen tidak menumpuk saat main ulang
+set "FORCE_ARGS=--mouse-bind=++++:++++"
+
+rem Pasang target paket FF HANYA jika mode Samdex aktif
 if /i "%S_SAMDEX_MODE%"=="on" call :detect_ff_package
 
 echo    Scrcpy sedang berjalan. Tutup jendela scrcpy untuk kembali ke menu.
@@ -715,10 +718,9 @@ if /i "%S_AUDIO%"=="Tidak" (
     set "USER_ARGS=%USER_ARGS% --no-audio"
 )
 
-rem Mode Samdex (Virtual Display + Auto Launch Free Fire)
+rem Mode Samdex (Virtual Display Layar FF)
 if /i "%S_SAMDEX_MODE%"=="on" (
     set "USER_ARGS=%USER_ARGS% --new-display=%S_SAMDEX_RES%/%S_SAMDEX_DPI%"
-    call :detect_ff_package
 )
 exit /b 0
 
@@ -750,7 +752,7 @@ set "PKG_FF=com.dts.freefireth"
 set "PKG_MAX=com.dts.freefiremax"
 set "TARGET_PKG="
 
-rem 1. Tentukan target default sesuai pilihan di setting.txt
+rem Tentukan target default sesuai pilihan di setting.txt
 echo %S_FF_VER% | findstr /i "max" >nul 2>&1
 if not errorlevel 1 (
     set "TARGET_PKG=%PKG_MAX%"
@@ -758,18 +760,17 @@ if not errorlevel 1 (
     set "TARGET_PKG=%PKG_FF%"
 )
 
-rem 2. Jalankan verifikasi ADB HANYA jika perangkat HP sudah terdeteksi
+rem Cek ketersediaan paket di HP lewat ADB
 if not defined TARGET goto set_pkg_arg
+if not defined ADB set "ADB=%BIN%\adb.exe"
 
-rem Cek apakah paket pilihan terpasang di HP
-adb -s "%TARGET%" shell pm path %TARGET_PKG% >nul 2>&1
+"%ADB%" -s "%TARGET%" shell pm path %TARGET_PKG% >nul 2>&1
 if errorlevel 1 (
-    rem Kalau pilihan user tidak ditemukan di HP, baru fallback ke versi satunya
     if "%TARGET_PKG%"=="%PKG_MAX%" (
-        adb -s "%TARGET%" shell pm path %PKG_FF% >nul 2>&1
+        "%ADB%" -s "%TARGET%" shell pm path %PKG_FF% >nul 2>&1
         if not errorlevel 1 set "TARGET_PKG=%PKG_FF%"
     ) else (
-        adb -s "%TARGET%" shell pm path %PKG_MAX% >nul 2>&1
+        "%ADB%" -s "%TARGET%" shell pm path %PKG_MAX% >nul 2>&1
         if not errorlevel 1 set "TARGET_PKG=%PKG_MAX%"
     )
 )
@@ -779,6 +780,7 @@ if defined TARGET_PKG (
     set "FORCE_ARGS=%FORCE_ARGS% --start-app=%TARGET_PKG%"
 )
 exit /b 0
+
 
 rem --- Template setting.txt otomatis ---
 :cfg_make
