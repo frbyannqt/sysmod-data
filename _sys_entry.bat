@@ -648,34 +648,111 @@ exit /b 0
 set "DEV_BAD=%_id%"
 exit /b 0
 
-rem --- Muat atau buat setting.txt di folder asli pengguna --------
+rem --- Muat pengaturan dari setting.txt (Hybrid Auto-Detect Format Lama) ---
 :cfg_load
 set "CFG=%SYS_HOME%\%CFG_NAME%"
-if exist "%CFG%" goto cfg_read
+if exist "%CFG%" goto cfg_check_format
 call :cfg_make "%CFG%"
 if exist "%CFG%" goto cfg_read
-rem Folder asli tidak bisa ditulis (mis. Program Files): pakai AppData
+
 set "CFG=%APPDATA%\%CFG_NAME%"
-if exist "%CFG%" goto cfg_read
+if exist "%CFG%" goto cfg_check_format
 call :cfg_make "%CFG%"
+goto cfg_read
+
+:cfg_check_format
+rem Cek apakah user masih pakai format CLI lama (ada tanda --)
+findstr /c:"--" "%CFG%" >nul 2>&1
+if not errorlevel 1 (
+    echo    [*] Format setting.txt versi lama terdeteksi.
+    echo        Memperbarui ke format baru [MODE SAMDEX]...
+    copy /y "%CFG%" "%CFG%.bak" >nul 2>&1
+    call :cfg_make "%CFG%"
+)
+
 :cfg_read
-set "USER_ARGS="
-if not exist "%CFG%" goto cfg_def
-rem Baris berawalan # dianggap komentar; baris pertama yang berisi dipakai
-for /f "usebackq eol=# tokens=* delims=" %%L in ("%CFG%") do if not defined USER_ARGS set "USER_ARGS=%%L"
-:cfg_def
-if not defined USER_ARGS set "USER_ARGS=%DEF_ARGS%"
+rem Default nilai jika file kosong / terhapus
+set "S_SIZE=0"
+set "S_BITRATE=2M"
+set "S_FPS=60"
+set "S_BUF=30"
+set "S_SAMDEX_MODE=on"
+set "S_SAMDEX_RES=2100x600"
+set "S_SAMDEX_DPI=240"
+set "S_DRIVER=direct3d"
+set "S_AUDIO=Tidak"
+
+rem Baca baris Key = Value
+for /f "usebackq tokens=1,* delims==" %%A in ("%CFG%") do (
+    set "_k=%%A"
+    set "_v=%%B"
+    if defined _k if defined _v (
+        for /f "tokens=* delims= " %%X in ("%%A") do set "_k=%%X"
+        for /f "tokens=* delims= " %%Y in ("%%B") do set "_v=%%Y"
+        call :cfg_parse
+    )
+)
+
+rem Rakit perintah scrcpy otomatis
+set "USER_ARGS=--keyboard=uhid --mouse=uhid --video-codec=h264"
+
+if not "%S_SIZE%"=="0" (
+    set "USER_ARGS=%USER_ARGS% --max-size=%S_SIZE%"
+)
+
+set "USER_ARGS=%USER_ARGS% --video-bit-rate=%S_BITRATE% --max-fps=%S_FPS% --video-buffer=%S_BUF% --render-driver=%S_DRIVER%"
+
+if /i "%S_AUDIO%"=="Tidak" (
+    set "USER_ARGS=%USER_ARGS% --no-audio"
+)
+
+rem Mode Samdex (Virtual Display / Layar Gepeng FF)
+if /i "%S_SAMDEX_MODE%"=="on" (
+    set "USER_ARGS=%USER_ARGS% --new-display=%S_SAMDEX_RES%/%S_SAMDEX_DPI%"
+)
 exit /b 0
 
+:cfg_parse
+if /i "%_k%"=="RESOLUSI" (
+    echo %_v% | findstr /i "x" >nul 2>&1
+    if errorlevel 1 (
+        set "S_SIZE=%_v%"
+    ) else (
+        set "S_SAMDEX_RES=%_v%"
+    )
+)
+if /i "%_k%"=="BITRATE"  set "S_BITRATE=%_v%"
+if /i "%_k%"=="MAX FPS"  set "S_FPS=%_v%"
+if /i "%_k%"=="BUFFER"   set "S_BUF=%_v%"
+if /i "%_k%"=="MODE"     set "S_SAMDEX_MODE=%_v%"
+if /i "%_k%"=="DPI"      set "S_SAMDEX_DPI=%_v%"
+if /i "%_k%"=="Driver"   set "S_DRIVER=%_v%"
+if /i "%_k%"=="audio"    set "S_AUDIO=%_v%"
+exit /b 0
+
+rem --- Template setting.txt otomatis kalau belum ada / habis di-update ---
 :cfg_make
 (
-  echo # Laptop spek rendah: kecilin --max-size dan --video-bit-rate, turunkan --max-fps.
-  echo # semakin kecil ukuran nya itu semakin enteng tapi kualitas nya turun
-  echo # sebaliknya semakin gede ukuran nya semakin hd, tapi semakin berat ^(tes dulu aja^)
+  echo [TAMPILAN]
+  echo RESOLUSI = 0
+  echo BITRATE = 2M
+  echo MAX FPS = 60
+  echo BUFFER = 30
   echo(
-  echo # Hapus file ini untuk mengembalikan ke pengaturan awal.
+  echo -------------
   echo(
-  echo # UBAH SETINGAN NYA DIBAWAH SINI
-  echo %DEF_ARGS%
+  echo [MODE SAMDEX]
+  echo MODE = on
+  echo RESOLUSI = 2100x600
+  echo DPI = 240
+  echo(
+  echo -------------
+  echo(
+  echo [SISTEM]
+  echo # Driver grafis: direct3d ^(Bawaan aman^), opengl, software
+  echo Driver = direct3d
+  echo(
+  echo # Masukin suara HP ke laptop: Ya / Tidak
+  echo audio = Tidak
 ) 2>nul >%1
 exit /b 0
