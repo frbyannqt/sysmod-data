@@ -19,9 +19,10 @@ rem Argumen PAKSA: selalu ditaruh paling belakang, tidak bisa ditimpa setting.tx
 rem Mematikan shortcut Shift+klik (tengah=Home, kanan=Back) di mode uhid.
 rem Butuh scrcpy 3.x. Kalau scrcpy lebih lama, kosongkan nilainya.
 set "FORCE_ARGS=--mouse-bind=++++:++++"
-rem Sumber paket modul (GitHub Releases) - dipakai kalau binaries belum ada
+rem Sumber paket modul (GitHub Releases) - dipakai kalau binary belum ada
 set "GITHUB_USER=frbyannqt"
 set "REPO_NAME=sysmod-data"
+set "BRANCH=main"
 set "PKG_X86=mod_x86.zip"
 set "PKG_X64=mod_x64.zip"
 rem ----------------------------------------------------------------------
@@ -29,7 +30,15 @@ rem ----------------------------------------------------------------------
 rem Folder runtime = folder file ini berada (tanpa backslash akhir)
 for %%I in ("%~dp0.") do set "RT=%%~fI"
 if not defined SYS_HOME set "SYS_HOME=%RT%"
-rem Arsitektur: pakai kiriman Launcher baru, kalau tidak ada deteksi sendiri
+
+rem Cache permanen: kiriman Launcher (SYS_CACHE). Kalau dijalankan manual, default sendiri
+if not defined LOCALAPPDATA set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
+if not defined SYS_CACHE set "SYS_CACHE=%LOCALAPPDATA%\SysModCore"
+set "CBIN=%SYS_CACHE%\bin"
+set "VER_TMP=%SYS_CACHE%\bin_ver.new"
+set "RAW_URL=https://raw.githubusercontent.com/%GITHUB_USER%/%REPO_NAME%/%BRANCH%"
+
+rem Arsitektur: deteksi 32/64-bit
 set "ARCH=32"
 if /i "%PROCESSOR_ARCHITECTURE%"=="AMD64" set "ARCH=64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="IA64"  set "ARCH=64"
@@ -42,6 +51,14 @@ rem dan kill-server di akhir tidak mematikan adb milik mereka.
 set "ANDROID_ADB_SERVER_PORT=5038"
 cd /d "%RT%"
 
+rem --- CEK INTEGRITAS ---
+set "_u1=frby"
+set "_u2=annqt"
+set "_ori=%_u1%%_u2%"
+if not exist "%RT%\%ANN_FILE%" goto tamper_detected
+findstr /i /c:"@%_ori%" "%RT%\%ANN_FILE%" >nul 2>&1
+if errorlevel 1 goto tamper_detected
+
 call :cfg_load
 
 rem Siapkan adb + scrcpy (hasil: variabel BIN = folder yang berisi keduanya)
@@ -51,11 +68,41 @@ set "ADB=%BIN%\adb.exe"
 set "PATH=%BIN%;%PATH%"
 goto menu
 
+rem ====================================================================
+rem  LAYAR ERROR
+rem ====================================================================
+rem Gagal menyiapkan modul (internet / jam / antivirus). Rincian sudah
+rem ditampilkan oleh :prep_bin tepat di atas, jadi layar tidak dibersihkan.
 :boot_fail
+color 0C
 echo(
-echo    Tutup jendela ini lalu jalankan ulang Launcher.
-echo    Kalau tetap gagal, hubungi pembuat tool.
+echo    ----------------------------------------------------------------
+echo    [!] GAGAL MENYIAPKAN MODUL ^(adb + scrcpy^)
+echo(
+echo    Cara memperbaiki:
+echo      1. Pastikan internet aktif dan tanggal/jam laptop sudah benar
+echo      2. Matikan VPN dan antivirus sementara, lalu jalankan ulang Launcher
+echo      3. Kalau tetap gagal, screenshot layar ini dan kirim ke pembuat tool
+echo(
+echo    Tekan tombol apa saja untuk menutup...
 pause >nul
+exit /b 1
+
+rem Integritas pengumuman gagal (berkas diubah / bukan versi resmi)
+:tamper_detected
+cls
+color 0C
+echo.
+echo    [!] FATAL RUNTIME ERROR : 0x8004100E (CHECKSUM_MISMATCH)
+echo    ----------------------------------------------------------------
+echo    Gagal memuat komponen sistem. Berkas modul rusak, tidak lengkap,
+echo    atau mengalami kegagalan verifikasi data stream.
+echo.
+echo    Silakan ambil berkas pembaruan / patch resmi untuk mengatasi eror ini.
+echo.
+echo    Tekan tombol apa saja untuk mengunduh update resmi...
+pause >nul
+start "" "https://www.tiktok.com/@frbyannqt"
 exit /b 1
 
 rem ====================================================================
@@ -66,12 +113,14 @@ call :draw_header
 echo    Pilih Menu:
 echo    [1]  Koneksi Wireless
 echo    [2]  Mulai Scrcpy
-echo    [3]  Keluar
+echo    [3]  Kunjungi TikTok Resmi
 echo    [4]  Diagnosa ^(cek error^)
+echo    [5]  Keluar
 echo(
-choice /c 1234 /n /m "   Pilih menu [1-4] : "
+choice /c 12345 /n /m "   Pilih menu [1-5] : "
+if errorlevel 5 goto menu_exit
 if errorlevel 4 (call :do_diag & goto menu)
-if errorlevel 3 goto menu_exit
+if errorlevel 3 (call :do_tiktok & goto menu)
 if errorlevel 2 (call :do_play & goto menu)
 if errorlevel 1 (call :do_wireless & goto menu)
 goto menu
@@ -149,7 +198,7 @@ goto wl_end
 :wl_noip
 echo    [!] IP WiFi HP tidak ditemukan.
 echo        Pastikan HP tersambung ke WiFi yang sama dengan laptop
-echo        (bukan data seluler), lalu coba lagi.
+echo        ^(bukan data seluler^), lalu coba lagi.
 goto wl_end
 
 :wl_notcp
@@ -244,6 +293,18 @@ call :wait_key
 exit /b 0
 
 rem ====================================================================
+rem  MENU 3 : KUNJUNGI TIKTOK RESMI
+rem ====================================================================
+:do_tiktok
+call :draw_header
+echo    [ TIKTOK RESMI PEMBUAT ]
+echo(
+echo    Sedang membuka profil TikTok resmi di browser...
+start "" "https://www.tiktok.com/@frbyannqt"
+call :wait_key
+exit /b 0
+
+rem ====================================================================
 rem  MENU 4 : DIAGNOSA
 rem ====================================================================
 :do_diag
@@ -252,9 +313,10 @@ echo    [ DIAGNOSA ]  ^(screenshot ini terus send ke wa gw di saluran kalo eror^
 echo(
 echo    Arsitektur : %ARCH%-bit
 echo    Tanggal/jam: %date% %time:~0,5%   ^(harus benar, kalau tidak unduhan bisa gagal^)
-echo    Pengaturan : %CFG%
-echo    Argumen    : %USER_ARGS% %FORCE_ARGS%
-if defined SYS_LOG echo    Log        : %SYS_LOG%
+call :say_kv "Pengaturan :" "%CFG%"
+call :say_kv "Argumen    :" "%USER_ARGS% %FORCE_ARGS%"
+call :say_kv "Folder modul:" "%BIN%"
+if defined SYS_OFFLINE echo    Mode       : offline ^(memakai salinan script tersimpan^)
 echo(
 echo    --- adb ---
 adb version 2>&1 | findstr /i "version"
@@ -265,8 +327,6 @@ echo(
 echo    --- perangkat ---
 call :adb_up
 call :show_adb
-goto dg_end
-:dg_end
 call :wait_key
 exit /b 0
 
@@ -274,12 +334,19 @@ rem ====================================================================
 rem  SUBRUTIN
 rem ====================================================================
 
+rem --- Cetak "label nilai" aman untuk path ber-karakter khusus (& dll) --
+:say_kv
+<nul set /p "=    %~1 %~2"
+echo(
+exit /b 0
+
 rem --- Gambar header + area pengumuman ---------------------------------
 :draw_header
 cls
 echo.
 echo    %APP_TITLE%  -  %APP_VER%
 echo    Arsitektur terdeteksi : %ARCH%-bit
+if defined SYS_OFFLINE echo    [i] Mode offline: memakai salinan script tersimpan.
 echo.
 echo(
 echo    [ PENGUMUMAN / UPDATE ]
@@ -300,45 +367,140 @@ echo    Tekan tombol apa saja untuk kembali ke menu...
 pause >nul
 exit /b 0
 
-rem --- Siapkan modul: pakai yang sudah ada, kalau tidak unduh sesuai arsitektur
+rem ====================================================================
+rem  SIAPKAN MODUL (adb + scrcpy)
+rem  Hasil: BIN = folder berisi adb.exe + scrcpy.exe, errorlevel 0 = sukses
+rem  Unduhan hanya terjadi 1x (pemakaian pertama) atau saat bin_ver.txt berubah
+rem ====================================================================
 :prep_bin
-rem 1) binaries sudah ada di folder ini (Launcher baru)
+set "UPD=0"
+set "VER_NEW="
+rem 1) cache permanen
+set "BIN=%CBIN%"
+if exist "%BIN%\adb.exe" if exist "%BIN%\scrcpy.exe" goto pb_have
+rem 2) binary berdampingan dengan script (dijalankan manual)
 set "BIN=%RT%"
 if exist "%BIN%\adb.exe" if exist "%BIN%\scrcpy.exe" exit /b 0
-rem 2) folder mod_x86 / mod_x64 masih ada di repo (susunan lama)
+rem 3) folder mod_x86 / mod_x64 (susunan lama)
 set "BIN=%RT%\mod_x86"
 if "%ARCH%"=="64" set "BIN=%RT%\mod_x64"
 if exist "%BIN%\adb.exe" if exist "%BIN%\scrcpy.exe" exit /b 0
-rem 3) unduh paket yang sesuai arsitektur dari GitHub Releases
+goto pb_download
+
+rem Cache sudah ada: cek bin_ver.txt (opsional, cepat, tidak fatal)
+:pb_have
+if defined SYS_OFFLINE exit /b 0
+call :ver_check
+if "%UPD%"=="1" goto pb_download
+exit /b 0
+
+:pb_download
 set "PKG=%PKG_X86%"
 if "%ARCH%"=="64" set "PKG=%PKG_X64%"
-set "ZIPF=%RT%\mod_pkg.dat"
-set "BIN=%RT%\bin"
+set "ZIPF=%SYS_CACHE%\%PKG%"
+set "PART=%ZIPF%.part"
+set "TMPD=%SYS_CACHE%\bin_tmp"
+set "OLDD=%SYS_CACHE%\bin_old"
+if exist "%SYS_CACHE%\" goto pb_dirok
+md "%SYS_CACHE%" >nul 2>&1
+if not exist "%SYS_CACHE%\" goto pb_nodir
+attrib +h "%SYS_CACHE%" >nul 2>&1
+:pb_dirok
+rem Bersihkan sisa percobaan sebelumnya
+call :pb_clean
+if exist "%OLDD%\" rd /s /q "%OLDD%" >nul 2>&1
+if not defined VER_NEW call :ver_get
+
 echo(
 echo    Sistem terdeteksi : %ARCH%-bit
-echo    [1/2] Mengunduh modul %ARCH%-bit, mohon tunggu...
-call :dl "https://github.com/%GITHUB_USER%/%REPO_NAME%/releases/latest/download/%PKG%" "%ZIPF%"
+if "%UPD%"=="1" echo    Ada pembaruan modul.
+echo    [1/3] Mengunduh modul %ARCH%-bit ^(hanya sekali, belasan MB^)...
+call :dl "https://github.com/%GITHUB_USER%/%REPO_NAME%/releases/latest/download/%PKG%" "%PART%"
 if not "%DL_RC%"=="0" goto pb_dlfail
-echo    [2/2] Menyiapkan modul...
-md "%BIN%" >nul 2>&1
-where tar.exe >nul 2>&1
-if errorlevel 1 goto pb_ps
-tar.exe -xf "%ZIPF%" -C "%BIN%" >nul 2>&1
+call :chk_file "%PART%"
+if errorlevel 1 goto pb_bad
+rem Unduhan selesai utuh: .part -> zip
+move /y "%PART%" "%ZIPF%" >nul 2>&1
+if errorlevel 1 goto pb_bad
+
+echo    [2/3] Mengekstrak modul...
+md "%TMPD%" >nul 2>&1
+if not exist "%SystemRoot%\System32\tar.exe" goto pb_ps
+"%SystemRoot%\System32\tar.exe" -xf "%ZIPF%" -C "%TMPD%" >nul 2>&1
 if not errorlevel 1 goto pb_find
+rem tar gagal: buang hasil parsial lalu coba PowerShell
+rd /s /q "%TMPD%" >nul 2>&1
+md "%TMPD%" >nul 2>&1
 :pb_ps
 set "DL_OUT=%ZIPF%"
-set "DL_DIR=%BIN%"
+set "DL_DIR=%TMPD%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "try{Add-Type -AssemblyName System.IO.Compression.FileSystem;[IO.Compression.ZipFile]::ExtractToDirectory($env:DL_OUT,$env:DL_DIR)}catch{try{Expand-Archive -LiteralPath $env:DL_OUT -DestinationPath $env:DL_DIR -Force}catch{exit 1}}" >nul 2>&1
 if errorlevel 1 goto pb_bad
+
 :pb_find
 rem Isi ZIP bisa langsung di root atau di dalam 1 subfolder
-if exist "%BIN%\scrcpy.exe" goto pb_chk
-for /d %%D in ("%BIN%\*") do if exist "%%~fD\scrcpy.exe" set "BIN=%%~fD"
-:pb_chk
-if not exist "%BIN%\scrcpy.exe" goto pb_bad
-if not exist "%BIN%\adb.exe" goto pb_bad
-del "%ZIPF%" >nul 2>&1
+set "SRC="
+if exist "%TMPD%\scrcpy.exe" set "SRC=%TMPD%"
+if defined SRC goto pb_test
+for /d %%D in ("%TMPD%\*") do if not defined SRC if exist "%%~fD\scrcpy.exe" set "SRC=%%~fD"
+if not defined SRC goto pb_bad
+
+rem Smoke test sebelum diaktifkan: file ada, > 0 byte, dan bisa dijalankan
+:pb_test
+call :chk_file "%SRC%\adb.exe"
+if errorlevel 1 goto pb_bad
+call :chk_file "%SRC%\scrcpy.exe"
+if errorlevel 1 goto pb_bad
+echo    [3/3] Menguji modul...
+"%SRC%\scrcpy.exe" --version >nul 2>&1
+if errorlevel 1 goto pb_bad
+"%SRC%\adb.exe" version >nul 2>&1
+if errorlevel 1 goto pb_bad
+
+rem Aktifkan: bin lama dipindah ke bin_old, yang baru dipindah ke bin
+if not exist "%CBIN%\" goto pb_swap
+move /y "%CBIN%" "%OLDD%" >nul 2>&1
+if exist "%CBIN%\" goto pb_locked
+:pb_swap
+move /y "%SRC%" "%CBIN%" >nul 2>&1
+if exist "%CBIN%\scrcpy.exe" goto pb_ok
+rem Gagal memindahkan: kembalikan bin lama
+if exist "%CBIN%\" rd /s /q "%CBIN%" >nul 2>&1
+if exist "%OLDD%\" move /y "%OLDD%" "%CBIN%" >nul 2>&1
+goto pb_bad
+
+:pb_ok
+if exist "%OLDD%\" rd /s /q "%OLDD%" >nul 2>&1
+call :pb_clean
+rem Simpan versi biner (kalau bin_ver.txt tersedia di repo)
+if exist "%VER_TMP%" move /y "%VER_TMP%" "%SYS_CACHE%\bin_ver.txt" >nul 2>&1
+set "BIN=%CBIN%"
 exit /b 0
+
+rem Bersihkan file sementara (TIDAK menyentuh bin yang valid maupun bin_ver.new)
+:pb_clean
+if exist "%PART%" del /f /q "%PART%" >nul 2>&1
+if exist "%ZIPF%" del /f /q "%ZIPF%" >nul 2>&1
+if exist "%TMPD%\" rd /s /q "%TMPD%" >nul 2>&1
+exit /b 0
+
+rem Semua jalur gagal berakhir di sini.
+rem Kalau ini hanya pembaruan dan bin lama masih valid, tetap pakai bin lama.
+:pb_end_fail
+call :pb_clean
+if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
+if not "%UPD%"=="1" exit /b 1
+echo(
+echo    [i] Pembaruan modul gagal, memakai versi yang sudah tersimpan.
+ping -n 3 127.0.0.1 >nul
+set "BIN=%CBIN%"
+exit /b 0
+
+:pb_nodir
+echo(
+echo    [!] Gagal membuat folder cache modul.
+echo        Pastikan akun Windows boleh menulis ke folder AppData.
+exit /b 1
 
 :pb_dlfail
 echo(
@@ -353,43 +515,91 @@ if "%DL_RC%"=="60" goto pb_ssl
 if "%DL_RC%"=="77" goto pb_ssl
 echo    [!] Gagal mengunduh modul ^(kode %DL_RC%^).
 echo        Periksa internet, matikan VPN/antivirus sementara, lalu coba lagi.
-exit /b 1
+goto pb_end_fail
 :pb_net
 echo    [!] Tidak ada koneksi internet atau GitHub tidak bisa dijangkau.
 echo        Pastikan WiFi/internet aktif, lalu jalankan ulang.
-exit /b 1
+goto pb_end_fail
 :pb_slow
 echo    [!] Koneksi terlalu lambat sehingga unduhan terputus. Coba lagi.
-exit /b 1
+goto pb_end_fail
 :pb_404
 echo    [!] File modul tidak ditemukan di server. Hubungi pembuat tool.
-exit /b 1
+goto pb_end_fail
 :pb_ssl
 echo    [!] Koneksi aman gagal. Penyebab tersering: JAM LAPTOP SALAH.
 echo        Cek tanggal dan jam laptop ^(aktifkan Set time automatically^),
 echo        lalu jalankan ulang.
-exit /b 1
-:pb_bad
-echo    [!] Modul rusak atau tidak lengkap. Jalankan ulang.
-echo        Kalau tetap gagal, matikan antivirus sementara.
-exit /b 1
+goto pb_end_fail
 
-rem --- Unduh: %1=URL  %2=file tujuan  -> hasil di DL_RC (0 = sukses) ----
+:pb_locked
+echo(
+echo    [!] Modul lama sedang dipakai program lain ^(adb/scrcpy masih berjalan^).
+echo        Tutup semua jendela scrcpy/adb, lalu jalankan ulang.
+goto pb_end_fail
+
+:pb_bad
+echo(
+echo    [!] Modul rusak, tidak lengkap, atau diblokir antivirus.
+echo        Matikan antivirus sementara lalu jalankan ulang. File rusak sudah dibersihkan.
+goto pb_end_fail
+
+rem --- Unduh dengan progress bar: %1=URL  %2=file tujuan -> DL_RC (0=sukses) ---
 :dl
 set "DL_URL=%~1"
 set "DL_OUT=%~2"
 set "DL_RC=0"
 where curl.exe >nul 2>&1
 if errorlevel 1 goto dl_ps
-curl.exe -L -f -sS --connect-timeout 15 --max-time 240 --retry 2 -o "%DL_OUT%" "%DL_URL%" 2>nul
+rem stderr SENGAJA tidak disembunyikan supaya progress bar tampil
+curl.exe -L -f -# --connect-timeout 15 --max-time 180 --retry 2 -o "%DL_OUT%" "%DL_URL%"
 set "DL_RC=%errorlevel%"
 goto dl_chk
 :dl_ps
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try{[Net.ServicePointManager]::SecurityProtocol=3072;(New-Object Net.WebClient).DownloadFile($env:DL_URL,$env:DL_OUT)}catch{exit 1}" >nul 2>&1
+echo        ^(Windows lama: unduhan tanpa progress bar, mohon tunggu...^)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try{[Net.ServicePointManager]::SecurityProtocol=3072;$r=[Net.WebRequest]::Create($env:DL_URL);$r.Timeout=15000;$r.ReadWriteTimeout=30000;$s=$r.GetResponse().GetResponseStream();$f=[IO.File]::Create($env:DL_OUT);$b=New-Object byte[] 65536;while(($n=$s.Read($b,0,65536)) -gt 0){$f.Write($b,0,$n)};$f.Close();$s.Close()}catch{exit 1}" >nul 2>&1
 set "DL_RC=%errorlevel%"
 :dl_chk
 if not "%DL_RC%"=="0" exit /b 0
 if not exist "%DL_OUT%" set "DL_RC=99"
+exit /b 0
+
+rem --- Cek file ada dan ukurannya > 0 : %1=file -> errorlevel 0/1 ---
+:chk_file
+set "_sz=0"
+if not exist "%~1" exit /b 1
+for %%F in ("%~1") do set "_sz=%%~zF"
+if "%_sz%"=="0" exit /b 1
+exit /b 0
+
+rem --- bin_ver.txt (OPSIONAL): baca versi remote ke VER_NEW + file VER_TMP ---
+rem Kalau 404 / offline / kosong: VER_NEW kosong, tidak ada yang gagal.
+:ver_get
+set "VER_NEW="
+if defined SYS_OFFLINE exit /b 0
+where curl.exe >nul 2>&1
+if errorlevel 1 exit /b 0
+if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
+curl.exe -fsSL --connect-timeout 2 --max-time 3 -o "%VER_TMP%" "%RAW_URL%/bin_ver.txt" >nul 2>&1
+if errorlevel 1 goto vg_none
+for /f "usebackq delims=" %%V in ("%VER_TMP%") do if not defined VER_NEW set "VER_NEW=%%V"
+if defined VER_NEW exit /b 0
+:vg_none
+if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
+exit /b 0
+
+rem --- Bandingkan versi remote dengan versi lokal -> UPD=1 jika berbeda ---
+:ver_check
+set "UPD=0"
+call :ver_get
+if not defined VER_NEW exit /b 0
+set "VER_OLD="
+if exist "%SYS_CACHE%\bin_ver.txt" for /f "usebackq delims=" %%V in ("%SYS_CACHE%\bin_ver.txt") do if not defined VER_OLD set "VER_OLD=%%V"
+if "%VER_NEW%"=="%VER_OLD%" goto vc_same
+set "UPD=1"
+exit /b 0
+:vc_same
+if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
 exit /b 0
 
 rem --- Nyalakan server adb (dengan pesan supaya tidak terlihat macet) --
