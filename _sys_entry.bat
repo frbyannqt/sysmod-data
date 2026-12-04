@@ -274,6 +274,10 @@ goto pl_end
 echo    Target     : %TARGET%  [%MODE%]
 echo    Pengaturan : %CFG_NAME%
 echo(
+
+rem Pastikan target app dipasang setelah TARGET HP terdeteksi
+if /i "%S_SAMDEX_MODE%"=="on" call :detect_ff_package
+
 echo    Scrcpy sedang berjalan. Tutup jendela scrcpy untuk kembali ke menu.
 echo    Tekan tombol ALT untuk melepas kursor mouse.
 echo(
@@ -732,39 +736,47 @@ if /i "%_k%"=="MAX FPS"       set "S_FPS=%_v%"
 if /i "%_k%"=="BUFFER"        set "S_BUF=%_v%"
 if /i "%_k%"=="MODE"          set "S_SAMDEX_MODE=%_v%"
 if /i "%_k%"=="DPI"           set "S_SAMDEX_DPI=%_v%"
-if /i "%_k%"=="FREE FIRE"     set "S_FF_VER=%_v%"
+if /i "%_k%"=="FREE FIRE" (
+    rem Bersihkan spasi depan/belakang pada value
+    for /f "tokens=* delims= " %%Z in ("%_v%") do set "S_FF_VER=%%Z"
+)
 if /i "%_k%"=="Driver"        set "S_DRIVER=%_v%"
 if /i "%_k%"=="audio"         set "S_AUDIO=%_v%"
 exit /b 0
 
-rem Deteksi paket FF Biasa vs FF MAX di perangkat target
+rem --- Deteksi dan Set Paket Free Fire (Biasa vs MAX) ---
 :detect_ff_package
 set "PKG_FF=com.dts.freefireth"
 set "PKG_MAX=com.dts.freefiremax"
 set "TARGET_PKG="
 
-if /i "%S_FF_VER%"=="max" (
+rem 1. Tentukan target default sesuai pilihan di setting.txt
+echo %S_FF_VER% | findstr /i "max" >nul 2>&1
+if not errorlevel 1 (
     set "TARGET_PKG=%PKG_MAX%"
 ) else (
     set "TARGET_PKG=%PKG_FF%"
 )
 
-rem Failsafe: cek apakah aplikasi terpasang di HP (fallback otomatis jika salah pilih)
-if defined TARGET (
-    "%BIN%\adb.exe" -s "%TARGET%" shell pm path %TARGET_PKG% >nul 2>&1
-    if errorlevel 1 (
-        if "%TARGET_PKG%"=="%PKG_FF%" (
-            "%BIN%\adb.exe" -s "%TARGET%" shell pm path %PKG_MAX% >nul 2>&1
-            if not errorlevel 1 set "TARGET_PKG=%PKG_MAX%"
-        ) else (
-            "%BIN%\adb.exe" -s "%TARGET%" shell pm path %PKG_FF% >nul 2>&1
-            if not errorlevel 1 set "TARGET_PKG=%PKG_FF%"
-        )
+rem 2. Jalankan verifikasi ADB HANYA jika perangkat HP sudah terdeteksi
+if not defined TARGET goto set_pkg_arg
+
+rem Cek apakah paket pilihan terpasang di HP
+adb -s "%TARGET%" shell pm path %TARGET_PKG% >nul 2>&1
+if errorlevel 1 (
+    rem Kalau pilihan user tidak ditemukan di HP, baru fallback ke versi satunya
+    if "%TARGET_PKG%"=="%PKG_MAX%" (
+        adb -s "%TARGET%" shell pm path %PKG_FF% >nul 2>&1
+        if not errorlevel 1 set "TARGET_PKG=%PKG_FF%"
+    ) else (
+        adb -s "%TARGET%" shell pm path %PKG_MAX% >nul 2>&1
+        if not errorlevel 1 set "TARGET_PKG=%PKG_MAX%"
     )
 )
 
+:set_pkg_arg
 if defined TARGET_PKG (
-    set "USER_ARGS=%USER_ARGS% --start-app=%TARGET_PKG%"
+    set "FORCE_ARGS=%FORCE_ARGS% --start-app=%TARGET_PKG%"
 )
 exit /b 0
 
