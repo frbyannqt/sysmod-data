@@ -1,0 +1,4 @@
+VERSI = 3.0
+DEADLINE = 2026-12-20
+URL = https://github.com/frbyannqt/sysmod-data/releases/latest/download/BianScrcpy.exe
+INFO = Rilis awal versi 3.0.
